@@ -7,7 +7,7 @@ Supports CRUD, filtering, selections, pagination, ordering, transactions, joins,
 ## Install
 
 ```sh
-pnpm add better-auth-prisma-orm better-auth @better-auth/core @prisma/orm-postgres@8.0.0-rc.25 temporal-polyfill
+pnpm add better-auth-prisma-orm better-auth @better-auth/core @prisma/orm-postgres@8.0.0-rc.28 @prisma/orm-framework@8.0.0-rc.28 @prisma/orm-family-sql@8.0.0-rc.28 @prisma/orm-target-postgres@8.0.0-rc.28 @prisma/orm-toolchain@8.0.0-rc.28 temporal-polyfill
 ```
 
 Prisma RC versions are pinned because their query and generated-type APIs change between releases. The adapter does not create a database connection or close your client; pass your application's existing client with its runtime extensions registered.
@@ -91,7 +91,7 @@ export const Profile = z.object({
 
 model User {
   ...
-  profile  zod.Json("Profile")
+  profile  zod.Profile
 }
 ```
 
@@ -203,7 +203,7 @@ ADAPTER_TEST_DATABASE_URL=postgresql://localhost:5432/postgres pnpm test
 node .github/scripts/use-better-auth.mjs ~1.5
 ```
 
-Live tests require PostgreSQL and `psql`. They emit the fixture contract, provision isolated tables, exercise real codecs and Better Auth, and clean up their schema. They cover storage names, mappings, rich values, different input/output types, date conversion, filtering, pagination, joins, rollback, concurrent consumption/increments, and signup/session/update. They do not test Prisma migrations or production contract signing; the isolated fixture runtime disables marker verification.
+Live tests require PostgreSQL and `psql`. They emit the fixture contract, provision isolated tables, exercise real codecs and Better Auth, and clean up their schema. They cover storage names, mappings, rich values, different input/output types, date conversion, filtering, pagination, joins, rollback, concurrent consumption/increments, and signup/session/update. They do not test Prisma migrations or production contract signing; the isolated fixture runtime disables contract-signature verification.
 
 The ordinary project check retains the scaffold's `skipLibCheck` setting because Better Auth's optional platform declarations have unrelated compatibility issues. The separate contract check validates all generated Prisma field maps and their dependencies without that setting, and the type tests assert concrete input/output types and rejected invalid inputs.
 

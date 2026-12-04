@@ -8,14 +8,14 @@ import type {
 } from "@better-auth/core/db/adapter";
 import { createAdapterFactory } from "@better-auth/core/db/adapter";
 import { BetterAuthError } from "@better-auth/core/error";
-import type { Contract } from "@prisma/orm-postgres/contract/types";
-import type { SqlStorage } from "@prisma/orm-postgres/family-contract/types";
-import { and, or } from "@prisma/orm-postgres/orm-client";
+import type { SqlStorage } from "@prisma/orm-family-sql/contract/types";
+import { and, or } from "@prisma/orm-family-sql/orm-client";
 import {
 	type AnyExpression,
 	BinaryExpr,
 	FunctionCallExpr,
-} from "@prisma/orm-postgres/relational-core/ast";
+} from "@prisma/orm-family-sql/relational-core/ast";
+import type { Contract } from "@prisma/orm-framework/contract/types";
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
 import { dateInput, dateOutput } from "./dates";
 

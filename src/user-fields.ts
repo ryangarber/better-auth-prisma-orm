@@ -3,8 +3,8 @@ import type { DBFieldAttribute } from "@better-auth/core/db";
 import type {
 	ExtractFieldInputTypes,
 	ExtractFieldOutputTypes,
-} from "@prisma/orm-postgres/family-contract/types";
-import type { Collection } from "@prisma/orm-postgres/orm-client";
+} from "@prisma/orm-family-sql/contract/types";
+import type { Collection } from "@prisma/orm-family-sql/orm-client";
 
 type ContractModelShape = { input: unknown; output: unknown; fields: unknown };
 type CollectionShape =

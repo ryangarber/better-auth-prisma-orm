@@ -9,8 +9,8 @@ namespace adapter_test {
     image String?
     createdAt DateTime
     updatedAt DateTime
-    profile zod.Json("Profile")
-    rich zod.Json("Rich")?
+    profile zod.Profile
+    rich zod.Rich?
     lastSeen DateTime?
     role String?
     score Int?
@@ -25,7 +25,7 @@ namespace adapter_test {
     avatar String?
     created DateTime
     updated DateTime
-    profileData zod.Json("Profile")
+    profileData zod.Profile
     @@map("CUSTOM_USERS")
   }
   model Session {

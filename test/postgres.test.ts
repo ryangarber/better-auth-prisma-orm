@@ -7,15 +7,15 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BetterAuthOptions } from "@better-auth/core";
 import type { DBAdapter, Where } from "@better-auth/core/db/adapter";
-import { dataTypeParams } from "@prisma/orm-postgres/components/codec";
-import { defineConfig } from "@prisma/orm-postgres/config";
 import {
 	isSqlDataType,
 	renderSqlTypeName,
-} from "@prisma/orm-postgres/family-contract/data-type";
+} from "@prisma/orm-family-sql/contract/data-type";
+import { dataTypeParams } from "@prisma/orm-framework/components/codec";
+import { defineConfig } from "@prisma/orm-postgres/config";
 import postgres from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
-import { createPostgresBuiltinDataTypeLookup } from "@prisma/orm-postgres/target/data-types";
+import { createPostgresBuiltinDataTypeLookup } from "@prisma/orm-target-postgres/target/data-types";
 import { executeContractEmit } from "@prisma/orm-toolchain/cli/control-api";
 import { betterAuth } from "better-auth";
 import { prismaAdapter, prismaUserFields } from "../src/index";
@@ -126,7 +126,7 @@ describe.skipIf(!url)("PostgreSQL integration", () => {
 			contract: contractFromJson(contractJson),
 			url: url ?? "",
 			extensions: [extension.runtime],
-			verifyMarker: false,
+			verifyContractSignature: false,
 		});
 		sql(`CREATE SCHEMA ${quote(namespace)}`);
 		const tables = db.contract.storage.namespaces[namespace]?.entries["table"];
