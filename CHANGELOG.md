@@ -1,3 +1,9 @@
+## v0.2.4 (2026-12-20)
+
+### Other
+
+- **deps:** upgrade prisma to 8.0.0-rc.29 ([ce3920b](https://github.com/ryangarber/better-auth-prisma-orm/commit/ce3920bdb4c9ea918523164539ac71b10fa982f3))
+
 ## v0.2.3 (2026-12-04)
 
 ### Other

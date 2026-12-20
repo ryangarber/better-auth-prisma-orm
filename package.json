@@ -1,7 +1,7 @@
 {
   "name": "better-auth-prisma-orm",
   "type": "module",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Typed Better Auth fields for Prisma 8.",
   "sideEffects": false,
   "main": "./dist/index.mjs",
