@@ -15,8 +15,8 @@ import { dataTypeParams } from "@prisma/orm-framework/components/codec";
 import { defineConfig } from "@prisma/orm-postgres/config";
 import postgres from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
-import { createPostgresBuiltinDataTypeLookup } from "@prisma/orm-target-postgres/target/data-types";
-import { executeContractEmit } from "@prisma/orm-toolchain/cli/control-api";
+import { postgresDataTypes } from "@prisma/orm-target-postgres/target/data-types";
+import { createControlClient } from "@prisma/orm-toolchain/cli/control-api";
 import { betterAuth } from "better-auth";
 import { prismaAdapter, prismaUserFields } from "../src/index";
 import type { Contract } from "./fixtures/contract";
@@ -64,7 +64,6 @@ type AtomicAdapter = DBAdapter extends {
 			incrementOne(args: AtomicArgs): Promise<unknown>;
 		};
 const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
-const dataTypes = createPostgresBuiltinDataTypeLookup();
 
 describe.skipIf(!url)("PostgreSQL integration", () => {
 	const namespace = `ba_test_${randomUUID().replaceAll("-", "")}`;
@@ -114,14 +113,21 @@ describe.skipIf(!url)("PostgreSQL integration", () => {
 			)
 		).replaceAll("adapter_test", namespace);
 		await writeFile(join(directory, "contract.prisma"), psl);
-		const emitted = await executeContractEmit({
-			config: defineConfig({
-				contract: join(directory, "contract.prisma"),
-				extensions: [extension.control],
-			}),
-			cwd: process.cwd(),
+		const config = defineConfig({
+			contract: join(directory, "contract.prisma"),
+			extensions: [extension.control],
 		});
-		const contractJson = JSON.parse(await readFile(emitted.files.json, "utf8"));
+		if (!config.contract?.output || !config.contract.typesModule)
+			throw new Error("Expected contract output and typesModule from config");
+		const emitted = await createControlClient(config).emit({
+			contractConfig: {
+				source: config.contract.source,
+				output: config.contract.output,
+				typesModule: config.contract.typesModule,
+			},
+		});
+		if (!emitted.ok) throw new Error(emitted.failure.summary);
+		const contractJson = JSON.parse(emitted.value.contractJson);
 		db = postgres({
 			contract: contractFromJson(contractJson),
 			url: url ?? "",
@@ -133,7 +139,7 @@ describe.skipIf(!url)("PostgreSQL integration", () => {
 		if (!tables) throw new Error("Missing emitted tables");
 		for (const [name, table] of Object.entries(tables)) {
 			const columns = Object.entries(table.columns).map(([key, col]) => {
-				const dataType = dataTypes.get(col.dataType);
+				const dataType = postgresDataTypes.find((t) => t.id === col.dataType);
 				if (!dataType || !isSqlDataType(dataType))
 					throw new Error(`Unknown SQL data type: ${col.dataType}`);
 				const type = renderSqlTypeName(
@@ -340,6 +346,19 @@ describe.skipIf(!url)("PostgreSQL integration", () => {
 						{
 							field: "name",
 							operator: "in",
+							value: ["AXXXB"],
+							...insensitive,
+						},
+					],
+				}),
+			).toBe(1);
+			expect(
+				await adapter().count({
+					model: "user",
+					where: [
+						{
+							field: "name",
+							operator: "not_in",
 							value: ["AXXXB"],
 							...insensitive,
 						},

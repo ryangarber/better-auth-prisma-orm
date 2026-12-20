@@ -9,9 +9,15 @@ import type {
 import { createAdapterFactory } from "@better-auth/core/db/adapter";
 import { BetterAuthError } from "@better-auth/core/error";
 import type { SqlStorage } from "@prisma/orm-family-sql/contract/types";
-import { and, or } from "@prisma/orm-family-sql/orm-client";
 import {
-	type AnyExpression,
+	and,
+	type Collection,
+	type ComparisonMethods,
+	type Condition,
+	not,
+	or,
+} from "@prisma/orm-family-sql/orm-client";
+import {
 	BinaryExpr,
 	FunctionCallExpr,
 } from "@prisma/orm-family-sql/relational-core/ast";
@@ -41,14 +47,33 @@ export interface Prisma8Config {
 }
 
 type Row = Record<string, unknown>;
-type Field = Record<string, ((value?: unknown) => AnyExpression) | undefined>;
+type Expr = Condition<Contract<SqlStorage>>;
+type FieldMethod = keyof ComparisonMethods<
+	unknown,
+	"equality" | "order" | "textual"
+>;
+type Field = Partial<Record<FieldMethod, (value?: unknown) => unknown>>;
 type Fields = Record<string, Field | undefined>;
-// Better Auth dispatches model and field names dynamically. Keep that erased boundary here;
-// the public client argument remains checked against Prisma's real contract/client types.
-interface Query {
-	where(predicate: (fields: Fields) => AnyExpression): Query;
+
+// Better Auth dispatches model and field names dynamically. Keep that erased boundary here,
+// while checking every method name against Prisma's real Collection and ComparisonMethods types
+// so upstream ORM renames fail typecheck immediately.
+type RealCollection = Collection<Contract<SqlStorage>, string>;
+type RealCollectionMethod = {
+	[K in keyof RealCollection]: RealCollection[K] extends (
+		...args: never[]
+	) => unknown
+		? K
+		: never;
+}[keyof RealCollection];
+type CheckedCollection<
+	T extends Record<keyof T & RealCollectionMethod, unknown> &
+		Record<Exclude<keyof T, RealCollectionMethod>, never>,
+> = T;
+type Query = CheckedCollection<{
+	where(predicate: (fields: Fields) => Expr): Query;
 	select(...fields: string[]): Query;
-	orderBy(predicate: (fields: Fields) => AnyExpression): Query;
+	orderBy(predicate: (fields: Fields) => unknown): Query;
 	limit(value: number): Query;
 	offset(value: number): Query;
 	forUpdate(): Query;
@@ -58,23 +83,23 @@ interface Query {
 	aggregate(
 		build: (aggregate: { count(): unknown }) => { total: unknown },
 	): Promise<{ total: number }>;
-	update(data: unknown): Promise<Row | null>;
+	updateFirst(data: unknown): Promise<Row | null>;
 	updateAndCount(data: unknown): Promise<number>;
-	delete(): Promise<Row | null>;
+	deleteFirst(): Promise<Row | null>;
 	deleteAndCount(): Promise<number>;
-}
+}>;
 
-function call(
+function call<R = Expr>(
 	field: Field | undefined,
-	method: string,
+	method: FieldMethod,
 	value?: unknown,
-): AnyExpression {
+): R {
 	const fn = field?.[method];
 	if (!fn)
 		throw new BetterAuthError(
 			`Prisma 8 field does not support ${method}; check the field name and codec traits.`,
 		);
-	return fn(value);
+	return fn(value) as R;
 }
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
@@ -83,8 +108,8 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 export function prismaWhere(
 	fields: Fields,
 	where: readonly Where[] = [],
-): AnyExpression {
-	function condition(w: Where): AnyExpression {
+): Expr {
+	function condition(w: Where): Expr {
 		const field = fields[w.field];
 		const op = w.operator ?? "eq";
 		if (w.value === null && (op === "eq" || op === "ne")) {
@@ -102,28 +127,28 @@ export function prismaWhere(
 				const expr = or(
 					...values.map((value) => condition({ ...w, operator: "eq", value })),
 				);
-				return op === "not_in" ? expr.not() : expr;
+				return op === "not_in" ? not(expr) : expr;
 			}
 			return call(field, op === "in" ? "in" : "notIn", values);
 		}
-		const method = op === "ne" ? "neq" : op;
-		let expr: AnyExpression;
+		let expr: Expr;
 		if (op === "contains" || op === "starts_with" || op === "ends_with") {
 			if (typeof w.value !== "string")
 				throw new BetterAuthError(`${op} requires a string`);
 			const pattern = `${op === "starts_with" ? "" : "%"}${escapeLike(w.value)}${op === "ends_with" ? "" : "%"}`;
 			expr = call(field, "like", pattern);
 		} else {
-			expr = call(field, method, w.value);
+			expr = call(field, op === "ne" ? "neq" : op, w.value);
 		}
 		if (insensitive && typeof w.value === "string") {
 			// Build from the codec-aware ORM predicate: never interpolate identifiers or values.
-			if (!(expr instanceof BinaryExpr))
+			const ast = "buildAst" in expr ? expr.buildAst() : expr;
+			if (!(ast instanceof BinaryExpr))
 				throw new BetterAuthError("Expected a Prisma binary predicate");
 			expr = new BinaryExpr(
-				expr.op,
-				FunctionCallExpr.of("lower", [expr.left]),
-				FunctionCallExpr.of("lower", [expr.right]),
+				ast.op,
+				FunctionCallExpr.of("lower", [ast.left]),
+				FunctionCallExpr.of("lower", [ast.right]),
 			);
 		}
 		return expr;
@@ -136,6 +161,12 @@ export function prismaWhere(
 	);
 }
 
+/**
+ * @deprecated Prefer Prisma's official `@prisma/orm-better-auth` adapter.
+ * Keep using `better-auth-prisma-orm/client` for typed `additionalFields` wrappers, or stay on this
+ * adapter only if you rely on features the official adapter does not support yet (such as native
+ * JSONB/Zod `additionalFields`, `DateTime(as: temporal)`, or native `consumeOne`/`incrementOne`).
+ */
 export function prismaAdapter<C extends Contract<SqlStorage>>(
 	db: Pick<PostgresClient<C>, "orm" | "contract" | "transaction">,
 	config: Prisma8Config = {},
@@ -385,7 +416,7 @@ export function prismaAdapter<C extends Contract<SqlStorage>>(
 						where: Where[];
 						update: T;
 					}) {
-						const row = await query(model, where).update(
+						const row = await query(model, where).updateFirst(
 							inputData(model, update),
 						);
 						return (row ? outputRow(model, row) : null) as T | null;
@@ -393,7 +424,7 @@ export function prismaAdapter<C extends Contract<SqlStorage>>(
 					updateMany: ({ model, where, update }) =>
 						query(model, where).updateAndCount(inputData(model, update)),
 					async delete({ model, where }) {
-						await query(model, where).delete();
+						await query(model, where).deleteFirst();
 					},
 					deleteMany: ({ model, where }) =>
 						query(model, where).deleteAndCount(),
@@ -410,7 +441,7 @@ export function prismaAdapter<C extends Contract<SqlStorage>>(
 					}) =>
 						atomically(async (q) => {
 							const target = await lockOne(q, model, where);
-							const row = target && (await target.byId.delete());
+							const row = target && (await target.byId.deleteFirst());
 							return (row ? outputRow(model, row) : null) as T | null;
 						}),
 					incrementOne: <T>({
@@ -436,7 +467,9 @@ export function prismaAdapter<C extends Contract<SqlStorage>>(
 									);
 								update[field] = current + delta;
 							}
-							const row = await target.byId.update(inputData(model, update));
+							const row = await target.byId.updateFirst(
+								inputData(model, update),
+							);
 							return (row ? outputRow(model, row) : null) as T | null;
 						}),
 					options: config,

@@ -1,10 +1,19 @@
+import type { BetterAuthOptions } from "@better-auth/core";
+import type { DBAdapter } from "@better-auth/core/db/adapter";
+import type { ContractWithTypeMaps } from "@prisma/orm-family-sql/contract/types";
 import postgres from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
 import { betterAuth } from "better-auth";
 import { createAuthClient } from "better-auth/client";
 import { inferAdditionalFields } from "better-auth/client/plugins";
 import { expectTypeOf } from "vitest";
-import { inferAuthClient, prismaUserFields } from "../src/client";
+import {
+	inferAuthClient,
+	type PrismaUserFields,
+	prismaUserFields,
+	type TypedPrismaAuth,
+	type TypedPrismaClient,
+} from "../src/client";
 import { prismaAdapter } from "../src/index";
 import type { Contract } from "./fixtures/contract";
 import contractJson from "./fixtures/contract.json";
@@ -164,4 +173,125 @@ it("infers codec inputs and outputs through the server API", () => {
 	expectTypeOf<typeof auth.$Infer.Session.user.lastSeen>().toEqualTypeOf<
 		Date | null | undefined
 	>();
+});
+
+it("works purely via /client with single-namespace contracts and external adapters", () => {
+	// Single-namespace contracts (such as Postgres with one schema or SQLite's unbound namespace)
+	// can omit the namespace type argument.
+	const singleNsFields = prismaUserFields<Contract, "User">()({
+		profile: { type: "json", required: true },
+		lastSeen: { type: "date", required: false },
+	});
+	const explicitNsFields = prismaUserFields<Contract, "adapter_test", "User">()(
+		singleNsFields.additionalFields,
+	);
+	expectTypeOf(singleNsFields).toEqualTypeOf(explicitNsFields);
+
+	// Multi-namespace contracts require an explicit namespace.
+	type MultiNamespaceContract = ContractWithTypeMaps<
+		{
+			domain: {
+				namespaces: {
+					auth: {
+						models: {
+							User: { fields: { role: { type: { codecId: "pg/enum@1" } } } };
+						};
+					};
+					public: {
+						models: {
+							Post: { fields: { id: { type: { codecId: "pg/text@1" } } } };
+						};
+					};
+				};
+			};
+		},
+		{
+			fieldInputTypes: { auth: { User: { role: "ADMIN" | "MEMBER" } } };
+			fieldOutputTypes: { auth: { User: { role: "ADMIN" | "MEMBER" } } };
+		}
+	>;
+	// @ts-expect-error Ambiguous namespace: must pass the namespace explicitly.
+	prismaUserFields<MultiNamespaceContract, "User">();
+	const multiNsFields = prismaUserFields<
+		MultiNamespaceContract,
+		"auth",
+		"User"
+	>()({
+		role: { type: "string", required: true },
+	});
+
+	// SQLite-shaped contract using the unbound namespace + an external adapter (such as @prisma/orm-better-auth).
+	type SqliteContract = ContractWithTypeMaps<
+		{
+			domain: {
+				namespaces: {
+					unbound: {
+						models: {
+							User: {
+								fields: {
+									role: { type: { codecId: "custom/role@1" } };
+									lastSeen: { type: { codecId: "sqlite/datetime@1" } };
+								};
+							};
+						};
+					};
+				};
+			};
+		},
+		{
+			fieldInputTypes: {
+				unbound: {
+					User: { role: "admin" | "member"; lastSeen: Date | null };
+				};
+			};
+			fieldOutputTypes: {
+				unbound: {
+					User: { role: "admin" | "member"; lastSeen: Date | null };
+				};
+			};
+		}
+	>;
+	const sqliteFields = prismaUserFields<SqliteContract, "User">()({
+		role: { type: "string", required: true },
+		lastSeen: { type: "date", required: false },
+	});
+	const externalAdapter = (() => ({}) as DBAdapter<BetterAuthOptions>) as (
+		options: BetterAuthOptions,
+	) => DBAdapter<BetterAuthOptions>;
+	const rawAuth = betterAuth({
+		database: externalAdapter,
+		user: { additionalFields: sqliteFields.additionalFields },
+	});
+	const auth = sqliteFields.inferAuth(rawAuth);
+	const rawClient = createAuthClient({
+		plugins: [inferAdditionalFields<typeof auth>()],
+	});
+	const client = inferAuthClient<typeof sqliteFields>()(rawClient);
+
+	type SqliteUserModel =
+		typeof sqliteFields extends PrismaUserFields<infer C, infer _D> ? C : never;
+	expectTypeOf(auth).toEqualTypeOf<
+		TypedPrismaAuth<
+			typeof rawAuth,
+			SqliteUserModel,
+			typeof sqliteFields.additionalFields
+		>
+	>();
+	expectTypeOf(client).toEqualTypeOf<
+		TypedPrismaClient<
+			typeof rawClient,
+			SqliteUserModel,
+			typeof sqliteFields.additionalFields
+		>
+	>();
+	expectTypeOf<typeof auth.$Infer.Session.user.role>().toEqualTypeOf<
+		"admin" | "member"
+	>();
+	expectTypeOf<typeof client.$Infer.Session.user.role>().toEqualTypeOf<
+		"admin" | "member"
+	>();
+	expectTypeOf<typeof auth.$Infer.Session.user.lastSeen>().toEqualTypeOf<
+		Date | null | undefined
+	>();
+	void multiNsFields;
 });

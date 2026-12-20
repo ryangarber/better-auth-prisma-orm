@@ -9,7 +9,9 @@ export function inferAuthClient<Fields>() {
 		: never => client as never;
 }
 
-/** @deprecated `inferPrismaClient` was renamed to `inferAuthClient`. */
-export const inferPrismaClient = inferAuthClient;
-
+export type {
+	PrismaUserFields,
+	TypedPrismaAuth,
+	TypedPrismaClient,
+} from "./user-fields";
 export { prismaUserFields } from "./user-fields";

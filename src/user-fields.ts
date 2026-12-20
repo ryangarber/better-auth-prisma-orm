@@ -265,6 +265,15 @@ export type TypedPrismaClient<
 	D extends Definitions,
 > = ClientView<A, C, D>;
 
+/** Infer codec fields using a type-only reference to the server's prismaUserFields helper. */
+export function inferAuthClient<Fields>() {
+	return <A extends { $Infer: { Session: unknown } }>(
+		client: A,
+	): Fields extends PrismaUserFields<infer C, infer D>
+		? TypedPrismaClient<A, C, D>
+		: never => client as never;
+}
+
 export interface PrismaUserFields<
 	C extends CollectionShape,
 	D extends Definitions,
@@ -301,6 +310,27 @@ type ContractModel<
 	fields: CT["domain"]["namespaces"][NS]["models"][M]["fields"];
 };
 
+type SingleKey<K extends PropertyKey> = [K] extends [never]
+	? never
+	: (K extends unknown ? (x: K) => void : never) extends (x: infer Only) => void
+		? [K] extends [Only]
+			? K
+			: never
+		: never;
+type SoleNamespace<CT extends ContractShape> = SingleKey<
+	keyof CT["domain"]["namespaces"]
+>;
+type SoleNamespaceModels<CT extends ContractShape> = [
+	SoleNamespace<CT>,
+] extends [never]
+	? never
+	: keyof CT["domain"]["namespaces"][SoleNamespace<CT>]["models"];
+
+/** Derive codec types from a single-namespace generated Contract (such as SQLite or a single Postgres schema). */
+export function prismaUserFields<
+	CT extends ContractShape,
+	M extends SoleNamespaceModels<CT>,
+>(): FieldBuilder<ContractModel<CT, SoleNamespace<CT>, M>>;
 /** Derive codec types using only the generated Contract type; no database or JSON import is needed. */
 export function prismaUserFields<
 	CT extends ContractShape,

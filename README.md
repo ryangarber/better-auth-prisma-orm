@@ -1,13 +1,170 @@
-# Better Auth adapter for Prisma 8
+# Better Auth adapter & typed field wrappers for Prisma 8
 
-A PostgreSQL adapter for **Prisma 8.0.0-rc.25** and **Better Auth ^1.4.19** (see [Better Auth compatibility](#better-auth-compatibility)), based on the behavior of Better Auth's Prisma 7 adapter. Uses Prisma 8's contract-driven ORM, including extension codecs, instead of the legacy Prisma Client API.
+> **Prisma now ships an official adapter: [`@prisma/orm-better-auth`](https://www.npmjs.com/package/@prisma/orm-better-auth).**
+>
+> Most users should use `@prisma/orm-better-auth` for the database adapter (it supports both Postgres and SQLite, Better Auth `auth check` / `auth generate`, and relation-backed SQL joins) and use **`better-auth-prisma-orm/client`** purely as a runtime-free wrapper to infer Prisma contract column types on Better Auth `additionalFields`.
+>
+> See [Using purely as a type wrapper with `@prisma/orm-better-auth`](#using-purely-as-a-type-wrapper-with-prismaorm-better-auth) and [Migrating to `@prisma/orm-better-auth`](#migrating-to-prismaorm-better-auth) below. The legacy PostgreSQL `prismaAdapter` export remains available (marked `@deprecated`) for apps that still rely on native JSONB/Zod `additionalFields`, `DateTime(as: temporal)`, or native `consumeOne`/`incrementOne`.
+
+Supports **Prisma 8.0.0-rc.29** and **Better Auth ^1.4.19** (see [Better Auth compatibility](#better-auth-compatibility)).
+
+## Using purely as a type wrapper with `@prisma/orm-better-auth`
+
+Better Auth types `additionalFields` only by its own coarse field types (`string`, `number`, `boolean`, `date`, `json`). Importing from **`better-auth-prisma-orm/client`** lets you derive exact Prisma contract input/output types — such as Postgres enums (`"ADMIN" | "MEMBER"`), branded scalar codecs, and custom extension codecs — on both `auth` and `authClient` while using Prisma's official `@prisma/orm-better-auth` adapter.
+
+The `/client` entrypoint has **zero runtime imports** (it does not load `prismaAdapter`, `@prisma/orm-postgres`, or `temporal-polyfill`), is browser-safe, and works with both **Postgres** and **SQLite** contracts. `@prisma/orm-postgres` and `@prisma/orm-framework` are optional peer dependencies, so SQLite apps do not need them installed.
+
+```sh
+pnpm add @prisma/orm-better-auth@8.0.0-rc.29 better-auth-prisma-orm better-auth
+```
+
+### Server-side
+
+Use `prismaUserFields<Contract, "User">()` for single-namespace contracts (SQLite's `unbound` namespace or a single Postgres schema), or `prismaUserFields<Contract, "auth", "User">()` when your contract declares multiple namespaces:
+
+```ts
+// auth.ts
+import { prismaAdapter } from "@prisma/orm-better-auth";
+import { betterAuth } from "better-auth";
+import { prismaUserFields } from "better-auth-prisma-orm/client";
+import type { Contract } from "./prisma/contract";
+import { db } from "./prisma/db";
+
+// Example: `role` is a Prisma enum (`enum Role { ADMIN MEMBER }`) or custom scalar codec.
+export const userFields = prismaUserFields<Contract, "User">()({
+  role: { type: "string", required: true },
+});
+
+export const auth = userFields.inferAuth(
+  betterAuth({
+    database: prismaAdapter(db),
+    emailAndPassword: { enabled: true },
+    user: { additionalFields: userFields.additionalFields },
+  }),
+);
+
+type User = typeof auth.$Infer.Session.user; // User["role"] is "ADMIN" | "MEMBER"
+```
+
+### Client-side
+
+Import `inferAuthClient` from `better-auth-prisma-orm/client` and reference `userFields` as a type:
+
+```ts
+// auth-client.ts
+import { createAuthClient } from "better-auth/client";
+import { inferAdditionalFields } from "better-auth/client/plugins";
+import { inferAuthClient } from "better-auth-prisma-orm/client";
+import type { auth, userFields } from "./auth";
+
+export const authClient = inferAuthClient<typeof userFields>()(
+  createAuthClient({
+    plugins: [inferAdditionalFields<typeof auth>()],
+  }),
+);
+
+const session = await authClient.getSession();
+session.data?.user.role; // "ADMIN" | "MEMBER"
+```
+
+`better-auth-prisma-orm/client` also exports the wrapper types `PrismaUserFields`, `TypedPrismaAuth`, and `TypedPrismaClient`.
+
+> Note: `@prisma/orm-better-auth` sets `supportsJSON: false` and `supportsArrays: false`, so Better Auth stringifies `type: "json"` and array fields into `String` columns. Only pass fields to `prismaUserFields` whose Prisma column type matches the runtime value Better Auth reads and writes (enums, custom scalar codecs, dates, numbers, booleans — or `jsonb`/Zod columns if you are still using this package's `prismaAdapter`).
+
+## Migrating to `@prisma/orm-better-auth`
+
+Follow these steps to switch from this package's `prismaAdapter` to Prisma's official `@prisma/orm-better-auth` adapter.
+
+### 1. Check compatibility & schema differences first
+
+Before switching, verify whether your app relies on any behavior where `@prisma/orm-better-auth` differs from this package:
+
+| Area | `better-auth-prisma-orm` | `@prisma/orm-better-auth` | What to do |
+| --- | --- | --- | --- |
+| **Better Auth version** | `^1.4.19` | `>=1.7.22 <1.8.0` | Upgrade `better-auth` and `@better-auth/core` to at least `1.7.22`. |
+| **JSON & array fields (`json`, `string[]`, `number[]`)** | Native (`supportsJSON: true`, `supportsArrays: true`), passes objects/arrays through Prisma codecs. | Stored as text (`supportsJSON: false`, `supportsArrays: false`); Better Auth runs `JSON.stringify` / `JSON.parse` itself. | Convert Better Auth JSON/array columns to `String` (`ALTER TABLE ... TYPE text USING ...`) and drop `zod.*` on `type: "json"` Better Auth fields. |
+| **Date fields** | Adapts `DateTime`, `DateTime(as: temporal)`, and `DateTime(as: string)` to/from `Date`. | Requires `DateTime` or `DateTime(storage: timestamp)` reading as JS `Date` (precision ≤ 3). | Switch Better Auth date columns to `DateTime` (or `DateTime(storage: timestamp)`) and re-emit your contract. |
+| **Custom model names (`models` option)** | Supports `prismaAdapter(db, { models: { ... } })`. | No `models` option; matches exact name or upper-first alias only. | Move model/field renames into Better Auth's `modelName`, `fields`, or plugin `schema` options. |
+| **Optional & extra columns** | No startup contract check. | Validates your emitted contract via `auth check` and before the first request. | Make every optional Better Auth field nullable (`?`) in PSL, and give any extra non-nullable column either `?` or a default (`@default(...)` / `@onCreate(...)`). |
+| **Joins** | Separate ORM queries using Better Auth FK metadata (no Prisma relations required). | Single-query SQL `include` when Prisma relations exist; otherwise Better Auth falls back to N+1 queries. | Add Prisma `@relation(...)` fields between `User`, `Session`, `Account`, and plugin models if they don't already exist. |
+
+Due to the lack of JSON column support in the official adapter, and the complexity of converting those columns to text, this package's own adapter (see below) remains supported for the rest of the Prisma 8 development cycle.
+Once Prisma 8 is officially released, however, the adapter will be deprecated and this package will be a type wrapper only. Users of the adapter should plan to migrate at or before the transition to Prisma 8.0.
+
+### 2. Install `@prisma/orm-better-auth`
+
+Install the official adapter at the same Prisma version as your database package (plus `@prisma/orm-toolchain` if you plan to run `npx auth@latest generate`):
+
+```sh
+pnpm add @prisma/orm-better-auth@8.0.0-rc.29 "better-auth@~1.7.22"
+```
+
+- If you **do not** use `prismaUserFields` / `inferAuthClient`, you can remove `better-auth-prisma-orm` (and `temporal-polyfill` if nothing else uses it):
+
+  ```sh
+  pnpm remove better-auth-prisma-orm
+  ```
+
+- If you **do** want typed `additionalFields`, keep `better-auth-prisma-orm` installed and import only from `better-auth-prisma-orm/client`.
+
+### 3. Update your `auth.ts`
+
+Replace the `prismaAdapter` import (and rename any `prisma8Adapter` usage to `prismaAdapter`):
+
+```diff
+- import { prismaAdapter } from "better-auth-prisma-orm";
++ import { prismaAdapter } from "@prisma/orm-better-auth";
++ import { prismaUserFields } from "better-auth-prisma-orm/client"; // only if using typed additionalFields
+```
+
+Remove unsupported adapter options (`provider` and `models`) from `prismaAdapter(db, options)`. Supported options in `@prisma/orm-better-auth` are `namespace`, `usePlural`, `transaction`, and `debugLogs`:
+
+```diff
+  export const auth = betterAuth({
+-   database: prismaAdapter(db, {
+-     provider: "postgresql",
+-     namespace: "auth",
+-     transaction: true,
+-     models: { persons: { namespace: "auth", model: "AuthPerson" } },
+-   }),
++   database: prismaAdapter(db, {
++     namespace: "auth",
++     transaction: true,
++   }),
++   user: {
++     modelName: "AuthPerson", // configure custom names on Better Auth instead of `models`
++   },
+  });
+```
+
+### 4. Validate and sync your Prisma contract
+
+Run Better Auth's contract check (or let `auth generate` add missing models, fields, and relations to your PSL contract):
+
+```sh
+npx auth@latest check
+# or to add missing models/fields to your PSL contract:
+npx auth@latest generate
+pnpm prisma contract emit
+pnpm prisma db update
+```
+
+If you were using `prismaUserFields` and `inferAuthClient`, no changes are needed on the client side — just make sure server imports come from `better-auth-prisma-orm/client` rather than `better-auth-prisma-orm`.
+
+---
+
+## Legacy PostgreSQL adapter (`better-auth-prisma-orm`)
+
+> Deprecated in favor of `@prisma/orm-better-auth`. Use this adapter only if you need native PostgreSQL `jsonb`/Zod `additionalFields`, array columns, `DateTime(as: temporal)`/`DateTime(as: string)` adaptation, custom `models` coordinate maps, Better Auth `< 1.7.22`, or native `consumeOne`/`incrementOne`.
+
+A PostgreSQL adapter for **Prisma 8.0.0-rc.29** and **Better Auth ^1.4.19** (see [Better Auth compatibility](#better-auth-compatibility)), based on the behavior of Better Auth's Prisma 7 adapter. Uses Prisma 8's contract-driven ORM, including extension codecs, instead of the legacy Prisma Client API.
 
 Supports CRUD, filtering, selections, pagination, ordering, transactions, joins, numeric/UUID identifiers, and additional fields. PostgreSQL is the supported target; this package does not implement the separate MongoDB API or claim SQLite/MySQL support.
 
-## Install
+### Install
 
 ```sh
-pnpm add better-auth-prisma-orm better-auth @better-auth/core @prisma/orm-postgres@8.0.0-rc.28 @prisma/orm-framework@8.0.0-rc.28 @prisma/orm-family-sql@8.0.0-rc.28 @prisma/orm-target-postgres@8.0.0-rc.28 @prisma/orm-toolchain@8.0.0-rc.28 temporal-polyfill
+pnpm add better-auth-prisma-orm better-auth @better-auth/core @prisma/orm-postgres@8.0.0-rc.29 @prisma/orm-framework@8.0.0-rc.29 @prisma/orm-family-sql@8.0.0-rc.29 @prisma/orm-target-postgres@8.0.0-rc.29 @prisma/orm-toolchain@8.0.0-rc.29 temporal-polyfill
 ```
 
 Prisma RC versions are pinned because their query and generated-type APIs change between releases. The adapter does not create a database connection or close your client; pass your application's existing client with its runtime extensions registered.
@@ -29,7 +186,7 @@ Both `prismaAdapter` and `prisma8Adapter` name the same factory. This adapter do
 
 A complete test contract containing the four authentication models is in [test/fixtures/contract.prisma](test/fixtures/contract.prisma).
 
-## Names and defaults
+### Names and defaults
 
 | Setting | Default | Behavior |
 | --- | --- | --- |
@@ -67,7 +224,7 @@ betterAuth({
 Explicit `models` mappings are exact: a misspelling fails rather than silently falling back. The same resolution applies inside transactions and joins. Joins use Better Auth's foreign-key metadata and separate ORM queries, so they do not require guessed Prisma relation-property names. They are not single-statement SQL joins; use a suitable transaction/isolation strategy if your application needs a consistent snapshot across those reads.
 
 
-## Addtional fields and extensions
+## Additional fields and extensions
 
 Declare additional fields in both the Prisma contract and Better Auth. The adapter passes their values through Prisma's ORM so the configured codec handles encoding and decoding. It does not JSON-stringify, clone nested values, or deserialize extension fields itself. Nullable fields, arrays, enums, branded values, and structured JSON retain their Prisma codec behavior.
 
@@ -205,6 +362,6 @@ node .github/scripts/use-better-auth.mjs ~1.5
 
 Live tests require PostgreSQL and `psql`. They emit the fixture contract, provision isolated tables, exercise real codecs and Better Auth, and clean up their schema. They cover storage names, mappings, rich values, different input/output types, date conversion, filtering, pagination, joins, rollback, concurrent consumption/increments, and signup/session/update. They do not test Prisma migrations or production contract signing; the isolated fixture runtime disables contract-signature verification.
 
-The ordinary project check retains the scaffold's `skipLibCheck` setting because Better Auth's optional platform declarations have unrelated compatibility issues. The separate contract check validates all generated Prisma field maps and their dependencies without that setting, and the type tests assert concrete input/output types and rejected invalid inputs.
+The ordinary project check retains `skipLibCheck: true` because Better Auth's published declarations fail under `skipLibCheck: false` (`@better-auth/core` references `bun:sqlite`, and `better-auth` has incompatibilities with `exactOptionalPropertyTypes: true`). The separate contract check validates all generated Prisma field maps and their dependencies with `skipLibCheck: false`, the adapter's dynamic `Query` and `Field` boundaries are constrained against Prisma's `Collection` and `ComparisonMethods` types, and the type tests assert concrete input/output types and rejected invalid inputs.
 
 Regenerate the committed type fixture with `node test/fixtures/emit.ts`. Generated files should not be edited manually.

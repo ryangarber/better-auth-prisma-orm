@@ -42,7 +42,7 @@ jobs:
           cache: true
 
       - name: Update Prisma packages
-        run: pnpm update --latest @prisma/orm-postgres @prisma/orm-toolchain @ryangarber/prisma-orm-extension-zod
+        run: pnpm update --latest @prisma/orm-postgres @prisma/orm-toolchain prisma-orm-extension-zod
 
       - name: Sync package versions
         run: node .github/scripts/sync-version.mjs
