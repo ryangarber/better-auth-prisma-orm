@@ -6,7 +6,7 @@
 >
 > See [Using purely as a type wrapper with `@prisma/orm-better-auth`](#using-purely-as-a-type-wrapper-with-prismaorm-better-auth) and [Migrating to `@prisma/orm-better-auth`](#migrating-to-prismaorm-better-auth) below. The legacy PostgreSQL `prismaAdapter` export remains available (marked `@deprecated`) for apps that still rely on native JSONB/Zod `additionalFields`, `DateTime(as: temporal)`, or native `consumeOne`/`incrementOne`.
 
-Supports **Prisma 8.0.0-rc.29** and **Better Auth ^1.4.19** (see [Better Auth compatibility](#better-auth-compatibility)).
+Supports **Prisma 8.0.0-rc.30** and **Better Auth ^1.4.19** (see [Better Auth compatibility](#better-auth-compatibility)).
 
 ## Using purely as a type wrapper with `@prisma/orm-better-auth`
 
@@ -15,7 +15,7 @@ Better Auth types `additionalFields` only by its own coarse field types (`string
 The `/client` entrypoint has **zero runtime imports** (it does not load `prismaAdapter`, `@prisma/orm-postgres`, or `temporal-polyfill`), is browser-safe, and works with both **Postgres** and **SQLite** contracts. `@prisma/orm-postgres` and `@prisma/orm-framework` are optional peer dependencies, so SQLite apps do not need them installed.
 
 ```sh
-pnpm add @prisma/orm-better-auth@8.0.0-rc.29 better-auth-prisma-orm better-auth
+pnpm add @prisma/orm-better-auth@8.0.0-rc.30 better-auth-prisma-orm better-auth
 ```
 
 ### Server-side
@@ -96,7 +96,7 @@ Once Prisma 8 is officially released, however, the adapter will be deprecated an
 Install the official adapter at the same Prisma version as your database package (plus `@prisma/orm-toolchain` if you plan to run `npx auth@latest generate`):
 
 ```sh
-pnpm add @prisma/orm-better-auth@8.0.0-rc.29 "better-auth@~1.7.22"
+pnpm add @prisma/orm-better-auth@8.0.0-rc.30 "better-auth@~1.7.22"
 ```
 
 - If you **do not** use `prismaUserFields` / `inferAuthClient`, you can remove `better-auth-prisma-orm` (and `temporal-polyfill` if nothing else uses it):
@@ -157,14 +157,14 @@ If you were using `prismaUserFields` and `inferAuthClient`, no changes are neede
 
 > Deprecated in favor of `@prisma/orm-better-auth`. Use this adapter only if you need native PostgreSQL `jsonb`/Zod `additionalFields`, array columns, `DateTime(as: temporal)`/`DateTime(as: string)` adaptation, custom `models` coordinate maps, Better Auth `< 1.7.22`, or native `consumeOne`/`incrementOne`.
 
-A PostgreSQL adapter for **Prisma 8.0.0-rc.29** and **Better Auth ^1.4.19** (see [Better Auth compatibility](#better-auth-compatibility)), based on the behavior of Better Auth's Prisma 7 adapter. Uses Prisma 8's contract-driven ORM, including extension codecs, instead of the legacy Prisma Client API.
+A PostgreSQL adapter for **Prisma 8.0.0-rc.30** and **Better Auth ^1.4.19** (see [Better Auth compatibility](#better-auth-compatibility)), based on the behavior of Better Auth's Prisma 7 adapter. Uses Prisma 8's contract-driven ORM, including extension codecs, instead of the legacy Prisma Client API.
 
 Supports CRUD, filtering, selections, pagination, ordering, transactions, joins, numeric/UUID identifiers, and additional fields. PostgreSQL is the supported target; this package does not implement the separate MongoDB API or claim SQLite/MySQL support.
 
 ### Install
 
 ```sh
-pnpm add better-auth-prisma-orm better-auth @better-auth/core @prisma/orm-postgres@8.0.0-rc.29 @prisma/orm-framework@8.0.0-rc.29 @prisma/orm-family-sql@8.0.0-rc.29 @prisma/orm-target-postgres@8.0.0-rc.29 @prisma/orm-toolchain@8.0.0-rc.29 temporal-polyfill
+pnpm add better-auth-prisma-orm better-auth @better-auth/core @prisma/orm-postgres@8.0.0-rc.30 @prisma/orm-framework@8.0.0-rc.30 @prisma/orm-family-sql@8.0.0-rc.30 @prisma/orm-target-postgres@8.0.0-rc.30 @prisma/orm-toolchain@8.0.0-rc.30 temporal-polyfill
 ```
 
 Prisma RC versions are pinned because their query and generated-type APIs change between releases. The adapter does not create a database connection or close your client; pass your application's existing client with its runtime extensions registered.

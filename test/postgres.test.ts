@@ -233,6 +233,14 @@ describe.skipIf(!url)("PostgreSQL integration", () => {
 				update: { role: "reader" },
 			}),
 		).toBe(3);
+		// Only always-true conditions still mean every row, which Prisma requires as where(all()).
+		expect(
+			await adapter().updateMany({
+				model: "user",
+				where: [{ field: "role", operator: "not_in", value: [] }],
+				update: { role: "reader" },
+			}),
+		).toBe(3);
 		expect(
 			await adapter().deleteMany({
 				model: "user",

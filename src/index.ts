@@ -10,6 +10,7 @@ import { createAdapterFactory } from "@better-auth/core/db/adapter";
 import { BetterAuthError } from "@better-auth/core/error";
 import type { SqlStorage } from "@prisma/orm-family-sql/contract/types";
 import {
+	all,
 	and,
 	type Collection,
 	type ComparisonMethods,
@@ -71,7 +72,7 @@ type CheckedCollection<
 		Record<Exclude<keyof T, RealCollectionMethod>, never>,
 > = T;
 type Query = CheckedCollection<{
-	where(predicate: (fields: Fields) => Expr): Query;
+	where(filter: ReturnType<typeof all> | ((fields: Fields) => Expr)): Query;
 	select(...fields: string[]): Query;
 	orderBy(predicate: (fields: Fields) => unknown): Query;
 	limit(value: number): Query;
@@ -103,6 +104,13 @@ function call<R = Expr>(
 }
 
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
+
+/** An AND-connected `not_in` with no non-null values is always true; `prismaWhere` renders it as `and()`. */
+const matchesEveryRow = (w: Where) =>
+	w.connector !== "OR" &&
+	w.operator === "not_in" &&
+	Array.isArray(w.value) &&
+	w.value.every((value) => value == null);
 
 /** Convert Better Auth's AND-group AND (OR-group) semantics, as in the Prisma 7 adapter. */
 export function prismaWhere(
@@ -257,8 +265,12 @@ export function prismaAdapter<C extends Contract<SqlStorage>>(
 							throw new BetterAuthError(
 								`Prisma 8 collection ${coordinate.namespace}.${coordinate.model} is unavailable`,
 							);
-						return where === undefined
-							? collection
+						if (where === undefined) return collection;
+						// Better Auth sends no conditions, or only always-true ones (`not_in: []`), to mean
+						// every row (e.g. updateMany/deleteMany). Prisma refuses a write whose filter has no
+						// condition unless it says so with all().
+						return where.every(matchesEveryRow)
+							? collection.where(all())
 							: collection.where((fields) =>
 									prismaWhere(
 										fields,
