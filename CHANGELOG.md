@@ -1,3 +1,9 @@
+## v0.2.7 (2026-12-24)
+
+### Other
+
+- update prisma peer to ^8.0.1 ([3ab9b0c](https://github.com/ryangarber/better-auth-prisma-orm/commit/3ab9b0c0069d3fe4f9945a6aa5cda39430dc16fb))
+
 ## v0.2.6 (2026-12-23)
 
 ### Other
